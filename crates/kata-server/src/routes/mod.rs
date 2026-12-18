@@ -92,7 +92,7 @@ fn api_routes() -> Router<AppState> {
         .route("/api/agent/status", get(crate::agent::status))
         .route(
             "/api/repos/{repo_name}/reviews/{review_number}/agent/terminal",
-            get(crate::agent::terminal),
+            get(crate::agent::terminal).delete(crate::agent::end_session),
         )
         .route("/api/repos", get(reviews::list_repos))
         .route("/api/events", get(events::stream))

@@ -110,6 +110,9 @@ export const api = {
   whoami: () => request<WhoAmI>('GET', '/api/whoami'),
   /** Whether the server runs with `--agent-terminal`. */
   agentStatus: () => request<{ enabled: boolean }>('GET', '/api/agent/status'),
+  /** Kill a review's agent terminal; the next attach starts fresh. */
+  endAgentSession: (repo: string, number: number) =>
+    request<void>('DELETE', `${repoBase(repo)}/reviews/${number}/agent/terminal`),
   listRepos: () => request<RepoSummary[]>('GET', '/api/repos'),
 
   listBookmarks: (repo: string) =>

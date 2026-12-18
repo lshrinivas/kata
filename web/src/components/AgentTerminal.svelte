@@ -15,6 +15,7 @@
   import { FitAddon } from '@xterm/addon-fit';
   import '@xterm/xterm/css/xterm.css';
   import { agent, registerPaster } from '../lib/agent.svelte';
+  import { api } from '../lib/api';
 
   interface Props {
     repo: string;
@@ -26,6 +27,10 @@
   let status: 'connecting' | 'connected' | 'ended' | 'error' = $state('connecting');
   let detail = $state('');
   let terminalName = $state('');
+  /** The reviewer ended the session; the next connect starts a new
+   *  agent, so the old screen is cleared first. */
+  let endedByUser = $state(false);
+  let ending = $state(false);
 
   let term: Terminal | null = null;
   let fit: FitAddon | null = null;
@@ -55,6 +60,10 @@
   function connect() {
     if (!term) return;
     ws?.close();
+    if (endedByUser) {
+      term.reset();
+      endedByUser = false;
+    }
     status = 'connecting';
     detail = '';
     const socket = new WebSocket(socketUrl(term.cols, term.rows));
@@ -94,6 +103,23 @@
       registerPaster(null);
       if (status !== 'error') status = 'ended';
     };
+  }
+
+  /** Kill the review's agent terminal. Its `hc attach` then exits, so
+   *  the socket closes and the panel shows the ended state. */
+  async function endSession() {
+    if (!confirm('End this review\'s agent session? Its conversation will be lost.')) return;
+    ending = true;
+    try {
+      await api.endAgentSession(repo, reviewNumber);
+      endedByUser = true;
+      ws?.close();
+      status = 'ended';
+    } catch (e) {
+      detail = `Could not end the session: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      ending = false;
+    }
   }
 
   onMount(() => {
@@ -161,7 +187,17 @@
     {/if}
     <span class="spacer"></span>
     {#if status === 'ended' || status === 'error'}
-      <button type="button" class="hdr-btn" onclick={connect}>Reconnect</button>
+      <button type="button" class="hdr-btn" onclick={connect}>
+        {endedByUser ? 'Start new session' : 'Reconnect'}
+      </button>
+    {:else if status === 'connected'}
+      <button
+        type="button"
+        class="hdr-btn"
+        title="Stop this review's agent; a new session starts on the next connect"
+        disabled={ending}
+        onclick={endSession}
+      >End session</button>
     {/if}
     <button
       type="button"

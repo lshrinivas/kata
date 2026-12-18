@@ -1772,8 +1772,9 @@ corner. It opens a panel docked to the right edge holding a live
 terminal: by default Claude Code, started in the review's workspace
 with a short system prompt naming the repo and review. The diff
 reflows to the left of the panel. Hiding the panel (✕) keeps the
-terminal connected. The panel header shows the connection state
-and the `hc attach <name>` command for the same session.
+terminal connected. The panel header shows the connection state,
+the `hc attach <name>` command for the same session, and **End
+session** (§22.2).
 
 ### 22.2 One session per review
 
@@ -1781,9 +1782,20 @@ Each review has exactly one agent terminal, held by herdr-core and
 named `kata-<repo>-<n>`. Opening the panel attaches to it, starting
 it first if needed. Closing the tab, reloading or restarting kata
 only detaches; the agent and its conversation continue, and the
-next attach (from kata or any terminal) shows the same session. If
-the program exits, the panel says *session ended* and **Reconnect**
-starts a fresh one.
+next attach (from kata or any terminal) shows the same session.
+
+A session ends in exactly three ways, and nothing else (no idle
+timeout) ends it:
+
+- **The program exits** (`/exit`, a crash). Its herdr-core record is
+  dropped with it; the panel says *session ended* and **Reconnect**
+  starts a fresh session.
+- **End session** in the panel header, after a confirmation. The
+  terminal is killed and its record dropped; the button turns into
+  **Start new session**, which clears the panel and starts one.
+- **The review is archived or deleted.** Kata ends the review's
+  terminal; unarchiving doesn't bring the old session back, the next
+  attach starts a new one.
 
 ### 22.3 Asking about a selection
 

@@ -158,7 +158,9 @@ Requires herdr-core's `hc` CLI on `PATH`. Each
 review gets one long-lived terminal named `kata-<repo>-<n>`, held
 by herdr-core, so closing the tab or restarting kata doesn't end
 the conversation; `hc attach kata-<repo>-<n>` picks it up in any
-terminal. `--agent-command` picks another program (default
+terminal. A session lasts as long as its review: it ends when the
+program exits, when you click **End session** in the panel, or when
+the review is archived or deleted. `--agent-command` picks another program (default
 `claude`); `--agent-hc` points at a different `hc`.
 
 The agent runs commands as the user kata runs as, so the flag is

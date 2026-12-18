@@ -14,6 +14,11 @@
 //! conversation keep running and the next connection reattaches.
 //! The same terminal is reachable outside kata with `hc attach <name>`.
 //!
+//! A terminal ends when its program exits (it is started with `--rm`,
+//! so herdr-core drops the record), when the reviewer clicks *End
+//! session* (`DELETE` on the terminal route), or when its review is
+//! archived or deleted ([`spawn_cleanup`]). Nothing else ends it.
+//!
 //! Wire protocol on the socket: binary frames carry raw terminal bytes
 //! in both directions. Text frames are JSON control messages: the
 //! server opens with `{"type":"hello","terminal":"<hc name>"}`; the
@@ -38,6 +43,10 @@ use futures::{SinkExt, StreamExt};
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
+
+use kata_core::ReviewId;
+use kata_service::{Event, ReviewService};
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::routes::Actor;
 use crate::state::AppState;
@@ -90,19 +99,21 @@ pub async fn terminal(
         Ok(r) => r,
         Err(e) => return crate::AppError(e).into_response(),
     };
-    if let Err(e) = state
+    let review_id = match state
         .service
         .resolve_review_number(&repo, review_number)
         .await
     {
-        return crate::AppError(e).into_response();
-    }
+        Ok(id) => id,
+        Err(e) => return crate::AppError(e).into_response(),
+    };
     let cwd = match state.service.repo_workspace_path(&repo_name) {
         Ok(p) => p,
         Err(e) => return crate::AppError(e).into_response(),
     };
     let name = terminal_name(&repo_name, review_number);
-    if let Err(e) = ensure_terminal(&cfg, &name, &cwd, &repo_name, review_number).await {
+    if let Err(e) = ensure_terminal(&cfg, &name, &cwd, &repo_name, review_number, &review_id).await
+    {
         tracing::error!(error = %e, terminal = %name, "agent terminal: could not start");
         return (StatusCode::BAD_GATEWAY, e).into_response();
     }
@@ -117,6 +128,32 @@ pub async fn terminal(
             tracing::warn!(error = %e, terminal = %name, "agent terminal: relay ended with error");
         }
     })
+}
+
+/// `DELETE /api/repos/{repo}/reviews/{n}/agent/terminal` — the panel's
+/// *End session*: kill the review's agent terminal. The next attach
+/// starts a fresh one. Ending a terminal that isn't running is fine.
+pub async fn end_session(
+    State(state): State<AppState>,
+    _actor: Actor,
+    UrlPath((repo_name, review_number)): UrlPath<(String, u32)>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(cfg) = state.agent.clone() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if let Err(why) = check_origin(&headers) {
+        tracing::warn!(why, "agent terminal: refused end-session");
+        return (StatusCode::FORBIDDEN, why).into_response();
+    }
+    if let Err(e) = state.service.resolve_repo(&repo_name) {
+        return crate::AppError(e).into_response();
+    }
+    let name = terminal_name(&repo_name, review_number);
+    match end_terminal(&cfg, &name).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => (StatusCode::BAD_GATEWAY, e).into_response(),
+    }
 }
 
 /// Same-origin and loopback-host checks for the upgrade request.
@@ -183,6 +220,7 @@ async fn ensure_terminal(
     cwd: &Path,
     repo: &str,
     review_number: u32,
+    review_id: &ReviewId,
 ) -> Result<(), String> {
     if is_live(cfg, name).await? {
         return Ok(());
@@ -193,6 +231,9 @@ async fn ensure_terminal(
         "--bg",
         "--keep",
         "--outlive-parent",
+        // Drop the record when the program exits, so ended sessions
+        // don't pile up in `hc ls --all`.
+        "--rm",
         "--no-notify",
         "--json",
     ])
@@ -204,6 +245,10 @@ async fn ensure_terminal(
     .arg(format!("kata.repo={repo}"))
     .arg("--label")
     .arg(format!("kata.review={review_number}"))
+    // Review ids outlive deletion of the review row, so archive /
+    // delete cleanup finds terminals by id, not by name.
+    .arg("--label")
+    .arg(format!("kata.review_id={review_id}"))
     .arg("--")
     .arg(&cfg.command);
     if Path::new(&cfg.command)
@@ -245,6 +290,82 @@ async fn is_live(cfg: &AgentTerminalConfig, name: &str) -> Result<bool, String> 
     let v: serde_json::Value = serde_json::from_slice(&out.stdout)
         .map_err(|e| format!("unexpected `{} get` output: {e}", cfg.hc))?;
     Ok(v.get("state").and_then(|s| s.as_str()) == Some("live"))
+}
+
+/// Kill a terminal (by name or address) and drop its record. Succeeds
+/// when afterwards nothing live answers to it; `kill` on an `--rm`
+/// terminal reports "not found" once herdr-core has dropped it, so the
+/// outcome is checked rather than the exit codes.
+async fn end_terminal(cfg: &AgentTerminalConfig, terminal: &str) -> Result<(), String> {
+    let hc = |args: &[&str]| {
+        let mut c = tokio::process::Command::new(&cfg.hc);
+        c.args(args);
+        c
+    };
+    let _ = hc(&["kill", "--json", terminal]).output().await;
+    let _ = hc(&["rm", "--json", terminal]).output().await;
+    if is_live(cfg, terminal).await? {
+        return Err(format!("{terminal} is still running after kill"));
+    }
+    tracing::info!(terminal, "agent terminal ended");
+    Ok(())
+}
+
+/// End every terminal kata started for `review` (normally one).
+async fn end_review_terminals(cfg: &AgentTerminalConfig, review: &ReviewId) {
+    let out = tokio::process::Command::new(&cfg.hc)
+        .args(["ls", "--all", "--json", "--label"])
+        .arg(format!("kata.review_id={review}"))
+        .output()
+        .await;
+    let Ok(out) = out else { return };
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return;
+    };
+    let addresses = v
+        .get("terminals")
+        .and_then(|t| t.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.get("address").and_then(|a| a.as_str()));
+    for address in addresses {
+        if let Err(e) = end_terminal(cfg, address).await {
+            tracing::warn!(error = %e, review = %review, "agent terminal: cleanup failed");
+        }
+    }
+}
+
+/// Background task: end a review's agent terminal when the review is
+/// archived or deleted. Archiving emits the generic `ReviewUpdated`,
+/// so each update re-reads the manifest's archived flag.
+pub fn spawn_cleanup(service: Arc<ReviewService>, cfg: Arc<AgentTerminalConfig>) {
+    let mut rx = service.events().subscribe();
+    tokio::spawn(async move {
+        loop {
+            let event = match rx.recv().await {
+                Ok(e) => e,
+                // Missed events can only mean a missed archive; the
+                // terminal then lives until End session. Keep going.
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => break,
+            };
+            match event {
+                Event::ReviewDeleted { review_id, .. } => {
+                    end_review_terminals(&cfg, &review_id).await;
+                }
+                Event::ReviewUpdated { repo, review_id } => {
+                    if service
+                        .review_is_archived(&repo, &review_id)
+                        .await
+                        .unwrap_or(false)
+                    {
+                        end_review_terminals(&cfg, &review_id).await;
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
 }
 
 fn system_prompt(repo: &str, review_number: u32) -> String {

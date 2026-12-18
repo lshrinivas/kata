@@ -596,6 +596,14 @@ impl ReviewService {
         Ok(self.entry(&repo)?.jj.repo_path().to_path_buf())
     }
 
+    /// Whether a review is archived, from its manifest alone (no diff
+    /// or comment loading). The agent terminal uses it to end a
+    /// review's session when the review is archived.
+    pub async fn review_is_archived(&self, repo_name: &str, review: &ReviewId) -> ServiceResult<bool> {
+        let repo = self.resolve_repo(repo_name)?;
+        Ok(self.storage.open_review(&repo, review).await?.archived_at.is_some())
+    }
+
     /// Snapshot lookup of a repo's full entry. Returns an owned clone
     /// (both fields are cheap to clone: `summary` is a small struct,
     /// `jj` is already an `Arc`) so callers can hold the result across

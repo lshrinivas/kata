@@ -1336,6 +1336,9 @@ async fn serve(
     } else {
         None
     };
+    if let Some(agent) = &agent {
+        kata_server::agent::spawn_cleanup(service.clone(), agent.clone());
+    }
     let state = AppState {
         service: service.clone(),
         default_author: cfg.author.clone(),

@@ -108,6 +108,8 @@ const repoBase = (repo: string) => `/api/repos/${enc(repo)}`;
 
 export const api = {
   whoami: () => request<WhoAmI>('GET', '/api/whoami'),
+  /** Whether the server runs with `--agent-terminal`. */
+  agentStatus: () => request<{ enabled: boolean }>('GET', '/api/agent/status'),
   listRepos: () => request<RepoSummary[]>('GET', '/api/repos'),
 
   listBookmarks: (repo: string) =>

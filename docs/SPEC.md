@@ -1757,3 +1757,59 @@ the integration narrow:
   fork head, so the fetch works, but kata's resolver matches
   against the base repo's remote URL only. Fork-specific
   handling would need its own pass.
+
+---
+
+## 22. Agent terminal (prototype)
+
+Off unless the server runs with `--agent-terminal`; nothing in this
+section is visible otherwise, and the guided demo never enables it.
+
+### 22.1 The panel
+
+A review page shows an **✦ Agent** button in its bottom-right
+corner. It opens a panel docked to the right edge holding a live
+terminal: by default Claude Code, started in the review's workspace
+with a short system prompt naming the repo and review. The diff
+reflows to the left of the panel. Hiding the panel (✕) keeps the
+terminal connected. The panel header shows the connection state
+and the `hc attach <name>` command for the same session.
+
+### 22.2 One session per review
+
+Each review has exactly one agent terminal, held by herdr-core and
+named `kata-<repo>-<n>`. Opening the panel attaches to it, starting
+it first if needed. Closing the tab, reloading or restarting kata
+only detaches; the agent and its conversation continue, and the
+next attach (from kata or any terminal) shows the same session. If
+the program exits, the panel says *session ended* and **Reconnect**
+starts a fresh one.
+
+### 22.3 Asking about a selection
+
+With the feature on, the diff's selection popup (§6) gains a **✦**
+button. It pastes a context block into the agent's prompt, as a
+paste rather than typed keys, and focuses the terminal:
+
+~~~
+[kata] repo <repo>, patchset <n>, <tip|base> side (<after|before> the change, commit <short id>)
+<path>:<start>-<end>
+```
+<selected lines>
+```
+~~~
+
+Nothing is submitted: the reviewer types the question and presses
+Enter. While the agent is busy, the paste waits in its input like
+any other typed text.
+
+### 22.4 Boundaries
+
+- The agent acts as the operating-system user kata runs as. The
+  server refuses the flag on non-loopback binds and outside
+  `trust-client` mode, and the terminal socket accepts only
+  same-origin requests addressed to a loopback host name.
+- Kata doesn't read or interpret the terminal. Anything the agent
+  does to the review (drafting comments, for instance) goes through
+  the normal MCP surface with the normal lifecycle (§20, principle 5).
+

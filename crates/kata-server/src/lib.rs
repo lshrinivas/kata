@@ -5,6 +5,7 @@
 //! [`routes`] module adapts that surface to axum HTTP. A future MCP server
 //! reuses the same [`ReviewService`] without going through HTTP.
 
+pub mod agent;
 pub mod auth;
 pub mod config;
 pub mod cookies;

@@ -23,4 +23,7 @@ pub struct AppState {
     /// OIDC client + in-flight login state. `None` unless the server
     /// runs in [`crate::auth::AuthMode::Oidc`].
     pub oidc: Option<OidcRuntime>,
+    /// Embedded agent terminal (`--agent-terminal`). `None` keeps the
+    /// feature off: its routes answer 404 and the UI hides the panel.
+    pub agent: Option<Arc<crate::agent::AgentTerminalConfig>>,
 }

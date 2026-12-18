@@ -31,6 +31,8 @@
     pruneFileDiffCache,
   } from '../lib/patchsetSwap';
   import { compareBaseCommit as compareBaseCommitFor } from '../lib/compareBase';
+  import AgentTerminal from './AgentTerminal.svelte';
+  import { agent } from '../lib/agent.svelte';
   import Chevron from './Chevron.svelte';
   import CommitsPanel from './CommitsPanel.svelte';
   import FileSlot from './FileSlot.svelte';
@@ -342,6 +344,20 @@
   // mount: the lifetimes we care about (page-reload survivability)
   // are already covered, and the blob is small enough that intra-
   // session orphans are harmless until the next reload.
+  // Embedded agent terminal (server flag `--agent-terminal`). Ask
+  // once per viewer mount; a failure just leaves the feature hidden.
+  onMount(() => {
+    api
+      .agentStatus()
+      .then((st) => (agent.enabled = st.enabled))
+      .catch(() => (agent.enabled = false));
+  });
+  $effect(() => {
+    const open = agent.enabled && agent.open;
+    document.body.classList.toggle('agent-panel-open', open);
+    return () => document.body.classList.remove('agent-panel-open');
+  });
+
   onMount(() => {
     foldStore.prune('file', view.diff.files.map((f) => f.path));
     // `comment` kind now stores per-thread fold state, keyed by the
@@ -3846,6 +3862,12 @@
       </p>
     </div>
   </div>
+{/if}
+
+{#if agent.enabled}
+  {#key `${repo}/${current.manifest.number}`}
+    <AgentTerminal {repo} reviewNumber={current.manifest.number} />
+  {/key}
 {/if}
 
 <style>

@@ -271,6 +271,25 @@ struct ServeArgs {
     )]
     oidc_session_seconds: i64,
 
+    /// Prototype: embed a live agent terminal in each review. The
+    /// review page gets an "Agent" panel (xterm.js) attached to one
+    /// long-lived terminal per review, held by herdr-core (`hc` must
+    /// be on PATH). The agent runs as the user kata runs as, so this
+    /// is refused on non-loopback binds and in non-trust-client auth
+    /// modes.
+    #[arg(long, env = "KATA_AGENT_TERMINAL")]
+    agent_terminal: bool,
+
+    /// Program the agent terminal starts in the review's workspace.
+    /// When it is `claude`, kata appends a short system prompt that
+    /// tells it which review it is attached to.
+    #[arg(long, env = "KATA_AGENT_COMMAND", default_value = "claude")]
+    agent_command: String,
+
+    /// The herdr-core CLI used to start and attach agent terminals.
+    #[arg(long, env = "KATA_AGENT_HC", default_value = "hc")]
+    agent_hc: String,
+
     /// Override the embedded Svelte bundle with one served from disk
     /// (e.g. `web/dist` during local UI work). Omit to use the bundle
     /// compiled into the binary.
@@ -824,6 +843,11 @@ async fn run_demo(
         oidc_redirect_uri: None,
         oidc_session_secret: None,
         oidc_session_seconds: 86400,
+        // The guided tour has no agent step; keep the demo free of
+        // anything that starts programs on the host.
+        agent_terminal: false,
+        agent_command: "claude".into(),
+        agent_hc: "hc".into(),
     };
     serve(data.clone(), seeded.db_path, serve_args).await
 }
@@ -1285,12 +1309,40 @@ async fn serve(
         }
         None => None,
     };
+    let agent = if args.agent_terminal {
+        if !cfg.bind_addr.ip().is_loopback() {
+            return Err(
+                "--agent-terminal starts programs as this user; it is only allowed on a loopback --bind"
+                    .into(),
+            );
+        }
+        if cfg.auth.mode != AuthMode::TrustClient {
+            return Err(
+                "--agent-terminal is a single-user prototype; it requires --auth-mode trust-client"
+                    .into(),
+            );
+        }
+        tracing::info!(
+            command = %args.agent_command,
+            hc = %args.agent_hc,
+            "agent terminal enabled"
+        );
+        Some(std::sync::Arc::new(
+            kata_server::agent::AgentTerminalConfig {
+                hc: args.agent_hc.clone(),
+                command: args.agent_command.clone(),
+            },
+        ))
+    } else {
+        None
+    };
     let state = AppState {
         service: service.clone(),
         default_author: cfg.author.clone(),
         auth: cfg.auth.clone(),
         bind_addr: cfg.bind_addr,
         oidc: oidc_runtime,
+        agent,
     };
 
     let mut app = match &args.web_dir {

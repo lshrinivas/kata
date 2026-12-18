@@ -15,7 +15,9 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:7878',
+      // `ws` so the agent terminal's WebSocket upgrade passes through
+      // in `bun dev` too.
+      '/api': { target: 'http://127.0.0.1:7878', ws: true },
     },
   },
   build: {

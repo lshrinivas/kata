@@ -145,6 +145,29 @@ reports are in the *server's* filesystem namespace, so they don't
 match across a container bind-mount — `resolve_repo` maps a local
 commit id (e.g. the working copy's `@`) to the right slug.
 
+## Agent terminal (prototype)
+
+`kata serve --agent-terminal` adds an **✦ Agent** panel to each
+review: a live Claude Code terminal, running in the review's
+workspace, docked beside the diff. Select lines in the diff and
+click **✦** in the selection popup to paste them, with file, line
+and patchset context, into the agent's prompt; finish the question
+and press Enter.
+
+Requires herdr-core's `hc` CLI on `PATH`. Each
+review gets one long-lived terminal named `kata-<repo>-<n>`, held
+by herdr-core, so closing the tab or restarting kata doesn't end
+the conversation; `hc attach kata-<repo>-<n>` picks it up in any
+terminal. `--agent-command` picks another program (default
+`claude`); `--agent-hc` points at a different `hc`.
+
+The agent runs commands as the user kata runs as, so the flag is
+refused unless kata binds to loopback in `trust-client` mode, and
+the terminal's WebSocket only accepts same-origin requests to a
+loopback host name. Not for shared deployments, and not available
+in the Docker image (the container binds a non-loopback address and
+has no `hc`).
+
 ## Architecture
 
 | Crate          | Purpose                                                       |

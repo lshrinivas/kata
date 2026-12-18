@@ -26,6 +26,7 @@ kata-mcp = { workspace = true }
 kata-service = { workspace = true }
 kata-storage = { workspace = true }
 openidconnect = { workspace = true }
+portable-pty = { workspace = true }
 reqwest = { workspace = true }
 rust-embed = { workspace = true }
 rustls-acme = { workspace = true }

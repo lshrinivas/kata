@@ -26,6 +26,7 @@
   import { isThreadFolded } from '../lib/resolution';
   import { diffSelectionFor, type DiffSelection } from '../lib/diffSelection';
   import { buildCopyText } from '../lib/diffCopy';
+  import { agent, askAgent, formatSelectionContext } from '../lib/agent.svelte';
   import { installSelectionClamp } from '../lib/selectionClamp';
   import { preserveScrollAnchor } from '../lib/scrollAnchor';
   import Bubble from './Bubble.svelte';
@@ -868,6 +869,28 @@
    *  strings for hidden lines rather than stale rendered text. */
   function fileTextFor(side: 'base' | 'tip'): string | null {
     return side === 'tip' ? tipContent : baseContent;
+  }
+
+  /** Paste the selection, with its file / line / patchset context,
+   *  into the review's agent terminal. */
+  async function askOnSelection() {
+    const s = selectionPopup;
+    if (!s || !hunksWrapperEl) return;
+    await ensureFileContent(s.side);
+    const text = buildCopyText(hunksWrapperEl, s, fileTextFor(s.side));
+    askAgent(
+      formatSelectionContext({
+        repo,
+        file: file.path,
+        patchset: patchset.n,
+        baseCommit: compareBaseCommit ?? patchset.base_commit,
+        tipCommit: patchset.tip_commit,
+        selection: s,
+        text,
+      }),
+    );
+    selectionPopup = null;
+    window.getSelection()?.removeAllRanges();
   }
 
   async function copySelection() {
@@ -2543,6 +2566,7 @@
   oncomment={commentOnSelection}
   oncopy={copySelection}
   onnote={canAnnotate ? noteOnSelection : undefined}
+  onask={agent.enabled ? askOnSelection : undefined}
 />
 
 <style>

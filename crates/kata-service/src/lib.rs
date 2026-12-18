@@ -587,6 +587,15 @@ impl ReviewService {
             .map(|e| e.summary.name.clone())
     }
 
+    /// Filesystem path of the workspace a repo was registered with
+    /// (the `PATH` in `--workspace NAME=PATH`, or the scanned subdir).
+    /// The agent terminal starts its program here so it works in the
+    /// same checkout the review reads from.
+    pub fn repo_workspace_path(&self, name: &str) -> ServiceResult<std::path::PathBuf> {
+        let repo = self.resolve_repo(name)?;
+        Ok(self.entry(&repo)?.jj.repo_path().to_path_buf())
+    }
+
     /// Snapshot lookup of a repo's full entry. Returns an owned clone
     /// (both fields are cheap to clone: `summary` is a small struct,
     /// `jj` is already an `Arc`) so callers can hold the result across

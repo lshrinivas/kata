@@ -1,0 +1,285 @@
+<script lang="ts">
+  //! Docked agent terminal for one review (prototype, server flag
+  //! `--agent-terminal`). An xterm.js view of a long-lived terminal
+  //! that herdr-core keeps per review; kata's server relays bytes over
+  //! a WebSocket (see `crates/kata-server/src/agent.rs`). Hiding the
+  //! panel keeps the connection; closing the tab only detaches — the
+  //! agent and its conversation keep running.
+  //!
+  //! "Ask" on a diff selection pastes a context block into the
+  //! terminal through `askAgent` (lib/agent.svelte.ts). Nothing is
+  //! submitted for the reviewer.
+
+  import { onDestroy, onMount } from 'svelte';
+  import { Terminal } from '@xterm/xterm';
+  import { FitAddon } from '@xterm/addon-fit';
+  import '@xterm/xterm/css/xterm.css';
+  import { agent, registerPaster } from '../lib/agent.svelte';
+
+  interface Props {
+    repo: string;
+    reviewNumber: number;
+  }
+  const { repo, reviewNumber }: Props = $props();
+
+  let hostEl: HTMLDivElement | undefined = $state();
+  let status: 'connecting' | 'connected' | 'ended' | 'error' = $state('connecting');
+  let detail = $state('');
+  let terminalName = $state('');
+
+  let term: Terminal | null = null;
+  let fit: FitAddon | null = null;
+  let ws: WebSocket | null = null;
+  let resizeObs: ResizeObserver | null = null;
+  const encoder = new TextEncoder();
+
+  function socketUrl(cols: number, rows: number): string {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const path = `/api/repos/${encodeURIComponent(repo)}/reviews/${reviewNumber}/agent/terminal`;
+    return `${proto}://${location.host}${path}?cols=${cols}&rows=${rows}`;
+  }
+
+  function sendResize() {
+    if (!term || !ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+  }
+
+  function refit() {
+    // A hidden panel measures as 0×0; fitting then would shrink the
+    // agent's terminal to the minimum. Wait until it is visible.
+    if (!fit || !hostEl || hostEl.clientWidth === 0 || hostEl.clientHeight === 0) return;
+    fit.fit();
+    sendResize();
+  }
+
+  function connect() {
+    if (!term) return;
+    ws?.close();
+    status = 'connecting';
+    detail = '';
+    const socket = new WebSocket(socketUrl(term.cols, term.rows));
+    socket.binaryType = 'arraybuffer';
+    ws = socket;
+    socket.onopen = () => {
+      if (ws !== socket) return;
+      status = 'connected';
+      refit();
+      registerPaster((text) => {
+        term?.paste(text);
+        term?.focus();
+      });
+    };
+    socket.onmessage = (ev) => {
+      if (ws !== socket || !term) return;
+      if (typeof ev.data === 'string') {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg?.type === 'hello' && typeof msg.terminal === 'string') {
+            terminalName = msg.terminal;
+          }
+        } catch {
+          /* ignore malformed control frames */
+        }
+        return;
+      }
+      term.write(new Uint8Array(ev.data as ArrayBuffer));
+    };
+    socket.onerror = () => {
+      if (ws !== socket) return;
+      status = 'error';
+      detail = 'Could not reach the agent terminal. Is kata running with --agent-terminal and is `hc` on its PATH?';
+    };
+    socket.onclose = () => {
+      if (ws !== socket) return;
+      registerPaster(null);
+      if (status !== 'error') status = 'ended';
+    };
+  }
+
+  onMount(() => {
+    if (!hostEl) return;
+    term = new Terminal({
+      cursorBlink: true,
+      fontSize: 13,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      scrollback: 5000,
+      allowProposedApi: true,
+      macOptionIsMeta: true,
+    });
+    fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(hostEl);
+    term.onData((d) => {
+      if (ws?.readyState === WebSocket.OPEN) ws.send(encoder.encode(d));
+    });
+    term.onBinary((d) => {
+      if (ws?.readyState !== WebSocket.OPEN) return;
+      const bytes = new Uint8Array(d.length);
+      for (let i = 0; i < d.length; i++) bytes[i] = d.charCodeAt(i) & 0xff;
+      ws.send(bytes);
+    });
+    resizeObs = new ResizeObserver(() => refit());
+    resizeObs.observe(hostEl);
+    refit();
+    connect();
+  });
+
+  onDestroy(() => {
+    registerPaster(null);
+    resizeObs?.disconnect();
+    ws?.close();
+    term?.dispose();
+  });
+
+  // Re-fit when the panel is shown again (it may have been resized,
+  // or the window changed, while hidden).
+  $effect(() => {
+    if (agent.open) {
+      requestAnimationFrame(() => {
+        refit();
+        term?.focus();
+      });
+    }
+  });
+
+  /** Keep kata's single-key shortcuts (j/k/n/p, `/`, `?`) from firing
+   *  while typing to the agent. xterm has already handled the key on
+   *  its own textarea by the time the event bubbles here. */
+  function stopKeys(e: KeyboardEvent) {
+    e.stopPropagation();
+  }
+</script>
+
+<aside class="agent-panel" class:hidden={!agent.open} aria-label="Agent terminal">
+  <header class="agent-header">
+    <span class="title">Agent</span>
+    <span class="state state-{status}">
+      {#if status === 'connecting'}connecting…{:else if status === 'connected'}connected{:else if status === 'ended'}session ended{:else}error{/if}
+    </span>
+    {#if terminalName}
+      <code class="attach-hint" title="Pick this session up in any terminal">hc attach {terminalName}</code>
+    {/if}
+    <span class="spacer"></span>
+    {#if status === 'ended' || status === 'error'}
+      <button type="button" class="hdr-btn" onclick={connect}>Reconnect</button>
+    {/if}
+    <button
+      type="button"
+      class="hdr-btn"
+      title="Hide (the agent keeps running)"
+      aria-label="Hide agent panel"
+      onclick={() => (agent.open = false)}
+    >✕</button>
+  </header>
+  {#if detail}
+    <p class="detail" role="alert">{detail}</p>
+  {/if}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="term-host" bind:this={hostEl} onkeydown={stopKeys} onkeyup={stopKeys}></div>
+</aside>
+
+{#if !agent.open}
+  <button type="button" class="agent-fab" onclick={() => (agent.open = true)} title="Show the agent terminal">
+    ✦ Agent
+  </button>
+{/if}
+
+<style>
+  .agent-panel {
+    position: fixed;
+    /* Full height: the body's right margin (below) narrows the app
+     * header too, so the panel owns the whole right edge. */
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--agent-panel-w, min(46vw, 760px));
+    min-width: 360px;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    background: #1e1e1e;
+    border-left: 1px solid var(--border);
+    box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);
+  }
+  .agent-panel.hidden {
+    /* Keep the element (and its terminal + socket) alive; just take
+     * it off screen. */
+    display: none;
+  }
+  .agent-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--bg-elevated);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text);
+  }
+  .title {
+    font-weight: 600;
+  }
+  .state {
+    color: var(--text-muted, #888);
+  }
+  .state-connected {
+    color: var(--added-text, #2da44e);
+  }
+  .state-error {
+    color: var(--danger-text, #cf222e);
+  }
+  .attach-hint {
+    font-size: 11px;
+    opacity: 0.8;
+    user-select: all;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .hdr-btn {
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text);
+    font-size: 12px;
+    padding: 2px 8px;
+    cursor: pointer;
+  }
+  .hdr-btn:hover {
+    background: var(--link-bg);
+    color: var(--link);
+  }
+  .detail {
+    margin: 0;
+    padding: 6px 10px;
+    font-size: 12px;
+    color: var(--danger-text, #cf222e);
+    background: var(--bg-elevated);
+  }
+  .term-host {
+    flex: 1;
+    min-height: 0;
+    padding: 4px 0 0 6px;
+  }
+  .agent-fab {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    z-index: 20;
+    padding: 8px 14px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+  }
+  .agent-fab:hover {
+    color: var(--link);
+  }
+  /* Leave room for the docked panel so it doesn't cover the diff. */
+  :global(body.agent-panel-open) {
+    margin-right: var(--agent-panel-w, min(46vw, 760px));
+  }
+</style>

@@ -84,6 +84,7 @@ impl Harness {
             auth,
             bind_addr: "127.0.0.1:0".parse().unwrap(),
             oidc: None,
+            agent: None,
         };
         let router = router(state);
         Self {

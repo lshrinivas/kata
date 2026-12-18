@@ -34,15 +34,19 @@
      *  (review creator). When absent, the popup shrinks back to
      *  the two-button (comment + copy) layout. */
     onnote?: () => void;
+    /** Paste the selection into the review's agent terminal. Optional
+     *  — only rendered when the server runs with `--agent-terminal`. */
+    onask?: () => void;
   }
-  const { selection, anchorX, anchorY, oncomment, oncopy, onnote }: Props = $props();
+  const { selection, anchorX, anchorY, oncomment, oncopy, onnote, onask }: Props = $props();
   const showNote = $derived(onnote !== undefined);
+  const showAsk = $derived(onask !== undefined);
 
   // Approximate popup footprint. Two-button (comment + copy): 62.
   // Three-button (+ note): 62 + 28 = 90. Used to flip the popup
   // above / left of the anchor when it would otherwise overflow
   // the viewport.
-  const POPUP_W = $derived(showNote ? 90 : 62);
+  const POPUP_W = $derived(62 + (showNote ? 28 : 0) + (showAsk ? 28 : 0));
   const POPUP_H = 32;
   const GAP = 6;
 
@@ -103,6 +107,18 @@
         <span class="note-glyph">N</span>
       </button>
     {/if}
+    {#if showAsk}
+      <button
+        type="button"
+        class="popup-btn"
+        title="Ask the agent about this selection"
+        aria-label="Ask the agent about this selection"
+        onmousedown={(e) => e.preventDefault()}
+        onclick={() => onask?.()}
+      >
+        <span class="ask-glyph">✦</span>
+      </button>
+    {/if}
     <button
       type="button"
       class="popup-btn"
@@ -140,7 +156,9 @@
      * comment in the script block — `absolute` would offset by
      * whatever positioned ancestor we end up inside. */
     position: fixed;
-    z-index: 11;
+    /* Above the docked agent panel (z-index 20): a selection near the
+     * panel's edge places the popup over it. */
+    z-index: 21;
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -174,6 +192,12 @@
   .popup-btn:focus-visible {
     outline: 2px solid var(--link);
     outline-offset: -2px;
+  }
+
+  .ask-glyph {
+    font-size: 13px;
+    line-height: 1;
+    color: var(--link);
   }
 
   .note-glyph {

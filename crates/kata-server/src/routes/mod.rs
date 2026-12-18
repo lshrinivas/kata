@@ -89,6 +89,11 @@ fn api_routes() -> Router<AppState> {
             get(|| async { StatusCode::NOT_FOUND }),
         )
         .route("/api/whoami", get(reviews::whoami))
+        .route("/api/agent/status", get(crate::agent::status))
+        .route(
+            "/api/repos/{repo_name}/reviews/{review_number}/agent/terminal",
+            get(crate::agent::terminal),
+        )
         .route("/api/repos", get(reviews::list_repos))
         .route("/api/events", get(events::stream))
         .route("/api/repos/{repo_name}/bookmarks", get(reviews::list_bookmarks))

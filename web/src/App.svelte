@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { ApiError, api } from './lib/api';
   import { installDiffCopyHandler } from './lib/diffCopy';
   import { subscribe as subscribeEvents } from './lib/events';
@@ -155,6 +155,62 @@
    *  paint before the observer is wired. */
   let headerEl: HTMLElement | undefined = $state();
 
+  /** The header's own rendered width. The desktop header's crowding
+   *  breakpoints (chip strip → filter popover at 1280px, icon-only
+   *  GitHub buttons at 900px) follow this rather than the viewport:
+   *  something docked beside the app (the agent panel) narrows the
+   *  header without changing the viewport. */
+  let headerWidth = $state(Number.POSITIVE_INFINITY);
+
+  /** How far the desktop header has had to compact to fit its width
+   *  (0 = full). Each level hides a little more, least useful first:
+   *    1. Top / GitHub buttons drop their labels (icons + tooltips).
+   *    2. The "signed in as …" identity is hidden.
+   *    3. The review title may shrink below its usual width.
+   *    4. "Publish to GitHub" reads "Publish"; "drafts" goes.
+   *    5. The "Kata" wordmark leaves just the logo, and the GitHub PR
+   *       badge reads "#123 ↗".
+   *  Chosen by measuring rather than by breakpoints because what fits
+   *  depends on content (author string, drafts, GitHub PR or not) and
+   *  on anything docked beside the app. */
+  const MAX_SQUEEZE = 5;
+  let squeeze = $state(0);
+  let fitting = false;
+
+  function headerFits(h: HTMLElement): boolean {
+    for (const row of h.querySelectorAll<HTMLElement>(':scope > .header-row')) {
+      if (row.scrollWidth > row.clientWidth + 1) return false;
+    }
+    // Ellipsised labels absorb a lot before the row overflows; treat a
+    // label squeezed to a stub as "doesn't fit" too.
+    const stub = (sel: string, min: number) => {
+      const el = h.querySelector<HTMLElement>(sel);
+      return !!el && el.scrollWidth > el.clientWidth && el.clientWidth < min;
+    };
+    return !stub('.commit-nav .commit-label', 64) && !stub('.review-title .review-name', 96);
+  }
+
+  /** Find the smallest squeeze level at which the header fits. Runs
+   *  within one task (tick() flushes synchronously-scheduled DOM
+   *  updates in microtasks), so intermediate levels never paint. */
+  async function fitHeader() {
+    if (fitting || !headerEl) return;
+    fitting = true;
+    try {
+      if (narrowViewport) {
+        squeeze = 0;
+        return;
+      }
+      for (let level = 0; level <= MAX_SQUEEZE; level++) {
+        squeeze = level;
+        await tick();
+        if (headerFits(headerEl)) break;
+      }
+    } finally {
+      fitting = false;
+    }
+  }
+
   /** True on phone-width viewports. The review header is a different
    *  shape there — a compact two-row layout with the filter chips and
    *  the overflow controls tucked into bottom sheets — so the markup
@@ -225,11 +281,25 @@
         '--app-header-h',
         headerHidden ? '0px' : `${headerEl!.offsetHeight}px`,
       );
+      const w = headerEl!.clientWidth;
+      if (w !== headerWidth) {
+        headerWidth = w;
+        void fitHeader();
+      }
     };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(headerEl);
     return () => ro.disconnect();
+  });
+
+  $effect(() => {
+    // Content that changes what the header has to hold.
+    void toolbar;
+    void whoami;
+    void screen.kind;
+    void narrowViewport;
+    untrack(() => queueMicrotask(() => void fitHeader()));
   });
 
   /** Full view state for a review URL. All fields optional — absent
@@ -839,7 +909,17 @@
     {/if}
   {/snippet}
 
-<header class="app" class:header-hidden={headerHidden} bind:this={headerEl}>
+<header
+  class="app"
+  class:header-hidden={headerHidden}
+  class:hdr-narrow={headerWidth <= 1280}
+  class:sq1={squeeze >= 1}
+  class:sq2={squeeze >= 2}
+  class:sq3={squeeze >= 3}
+  class:sq4={squeeze >= 4}
+  class:sq5={squeeze >= 5}
+  bind:this={headerEl}
+>
   {#if narrowViewport && screen.kind === 'review' && toolbar}
     <!-- ===== Phone review header: two coherent rows ===== -->
     {@const t = toolbar}
@@ -947,7 +1027,7 @@
         aria-label="Kata — back to review list"
       >
         <img class="app-icon" src="/favicon.svg" alt="" width="22" height="22" />
-        Kata
+        <span class="wordmark">Kata</span>
       </a>
     </h1>
     {#if screen.kind === 'review'}
@@ -995,7 +1075,7 @@
             target="_blank"
             rel="noopener noreferrer"
             title="Open this pull request on github.com"
-          >GitHub PR #{title.githubPr.number} ↗</a>
+          ><span class="gh-pr-word">GitHub PR{' '}</span>#{title.githubPr.number} ↗</a>
         {/if}
         {#if toolbar.actions}
           {@const a = toolbar.actions}

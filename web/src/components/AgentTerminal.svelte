@@ -168,6 +168,57 @@
     }
   });
 
+  // ---- width: drag the left edge; remembered per browser ----------
+  const WIDTH_KEY = 'kata.agentPanelWidth';
+  const MIN_W = 360;
+  /** Leave the review at least this wide: about where kata's header
+   *  runs out of things it can compact (see App.svelte's squeeze). */
+  const MIN_REVIEW_W = 720;
+
+  function applyWidth(px: number) {
+    const max = Math.max(MIN_W, window.innerWidth - MIN_REVIEW_W);
+    const w = Math.round(Math.min(Math.max(px, MIN_W), max));
+    document.documentElement.style.setProperty('--agent-panel-w', `${w}px`);
+    return w;
+  }
+
+  onMount(() => {
+    try {
+      const saved = Number(localStorage.getItem(WIDTH_KEY));
+      if (saved > 0) applyWidth(saved);
+    } catch {
+      /* storage unavailable: keep the default width */
+    }
+  });
+
+  let dragging = $state(false);
+  function startDrag(e: PointerEvent) {
+    e.preventDefault();
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    dragging = true;
+    let last = 0;
+    const move = (ev: PointerEvent) => {
+      last = applyWidth(window.innerWidth - ev.clientX);
+    };
+    const up = () => {
+      dragging = false;
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      if (last > 0) {
+        try {
+          localStorage.setItem(WIDTH_KEY, String(last));
+        } catch {
+          /* not remembered; fine */
+        }
+      }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  }
+
   /** Keep kata's single-key shortcuts (j/k/n/p, `/`, `?`) from firing
    *  while typing to the agent. xterm has already handled the key on
    *  its own textarea by the time the event bubbles here. */
@@ -176,7 +227,9 @@
   }
 </script>
 
-<aside class="agent-panel" class:hidden={!agent.open} aria-label="Agent terminal">
+<aside class="agent-panel" class:hidden={!agent.open} class:dragging aria-label="Agent terminal">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="resize-handle" title="Drag to resize" onpointerdown={startDrag}></div>
   <header class="agent-header">
     <span class="title">Agent</span>
     <span class="state state-{status}">
@@ -228,7 +281,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: var(--agent-panel-w, min(46vw, 760px));
+    width: var(--agent-panel-w, min(42vw, 720px));
     min-width: 360px;
     z-index: 20;
     display: flex;
@@ -236,6 +289,24 @@
     background: #1e1e1e;
     border-left: 1px solid var(--border);
     box-shadow: -4px 0 16px rgba(0, 0, 0, 0.18);
+  }
+  .resize-handle {
+    position: absolute;
+    left: -3px;
+    top: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+    z-index: 1;
+  }
+  .resize-handle:hover,
+  .agent-panel.dragging .resize-handle {
+    background: var(--link);
+    opacity: 0.5;
+  }
+  /* xterm's canvas would otherwise swallow pointer moves mid-drag. */
+  .agent-panel.dragging .term-host {
+    pointer-events: none;
   }
   .agent-panel.hidden {
     /* Keep the element (and its terminal + socket) alive; just take
@@ -316,6 +387,6 @@
   }
   /* Leave room for the docked panel so it doesn't cover the diff. */
   :global(body.agent-panel-open) {
-    margin-right: var(--agent-panel-w, min(46vw, 760px));
+    margin-right: var(--agent-panel-w, min(42vw, 720px));
   }
 </style>

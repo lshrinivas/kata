@@ -125,6 +125,7 @@
     >
       <div class="filter-chips popover">
         <span class="label">Status</span>
+        <div class="chip-row">
         <button
           type="button"
           class="chip status-draft"
@@ -146,8 +147,10 @@
           aria-pressed={filter.status.resolved}
           onclick={() => filter.toggleStatus('resolved' as StatusKey)}
         >Resolved</button>
-        <span class="sep" aria-hidden="true"></span>
+        </div>
+        <div class="divider" role="separator"></div>
         <span class="label">Severity</span>
+        <div class="chip-row">
         <button
           type="button"
           class="chip flag-must-do"
@@ -169,6 +172,7 @@
           aria-pressed={filter.flag.question}
           onclick={() => filter.toggleFlag('question' as FlagKey)}
         >Question</button>
+        </div>
       </div>
       {#if filter.hiddenCount > 0}
         <button
@@ -203,17 +207,28 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    /* Two-line layout target: status row + severity row laid out by
-     * the existing .filter-chips wrap, with enough horizontal room
-     * that all six chips fit at two rows max. */
-    max-width: min(420px, calc(100vw - 16px));
+    max-width: calc(100vw - 16px);
   }
 
-  /* Inside the popover, let the chip cluster wrap onto two rows
-   * naturally — the popover is wide enough for status on one row and
-   * severity on the next. */
-  :global(.filter-chips.popover) {
+  /* One row per filter group: the group label in a left column (so the
+   * two rows' chips line up), the chips beside it, and a rule between
+   * the groups. */
+  .filter-chips.popover {
+    display: grid;
+    grid-template-columns: max-content auto;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 8px;
+  }
+  .chip-row {
+    display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+  }
+  .divider {
+    grid-column: 1 / -1;
+    height: 1px;
+    background: var(--border);
   }
 
   .sheet-reset {

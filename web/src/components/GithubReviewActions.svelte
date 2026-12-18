@@ -155,14 +155,16 @@
     font-weight: 500;
   }
 
-  /* On narrow widths, drop the button label and keep just the icon
-   * so all three still fit on one row next to commit-nav. */
-  @media (max-width: 900px) {
-    .gh-btn .lbl {
-      display: none;
-    }
-    .gh-btn {
-      padding: 3px 6px;
-    }
+  /* When the header is short of room (squeeze level 1, measured in
+   * App.svelte), drop the button label and keep just the icon; the
+   * title tooltip still names the action. */
+  :global(header.app.sq1) .gh-btn .lbl {
+    display: none;
+  }
+  :global(header.app.sq1) .gh-btn {
+    padding: 3px 6px;
+  }
+  .gh-btn {
+    white-space: nowrap;
   }
 </style>

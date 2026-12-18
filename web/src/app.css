@@ -241,6 +241,49 @@ header.app h1 .home-link:hover {
 header.app .author {
   color: var(--text-muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Desktop header controls keep their text on one line and their
+ * natural width; when a row runs short, App.svelte's squeeze levels
+ * (sq1–sq4) take things away instead of letting labels wrap onto two
+ * lines. The commit nav is the one deliberate shrinker (its label
+ * ellipsises). The phone header (≤640px) has its own layout. */
+@media (min-width: 641px) {
+  header.app .header-row > * {
+    flex-shrink: 0;
+  }
+  header.app .header-row > .commit-nav {
+    flex-shrink: 1;
+  }
+  header.app .header-row button {
+    white-space: nowrap;
+  }
+}
+
+/* Squeeze 1: icon-only Top button (its tooltip says what it does). */
+header.app.sq1 .header-row.primary .lbl {
+  display: none;
+}
+/* …but keep the "drafts" word until level 4. */
+header.app.sq1 .header-row.primary .draft-count .lbl {
+  display: inline;
+}
+header.app.sq4 .header-row.primary .draft-count .lbl {
+  display: none;
+}
+/* Squeeze 2: drop the signed-in identity. */
+header.app.sq2 .author {
+  display: none;
+}
+/* Squeeze 3: let the review title give up its width first. */
+header.app.sq3 .review-title {
+  flex-shrink: 1;
+}
+/* Squeeze 5: logo without the wordmark; "#123 ↗" PR badge. */
+header.app.sq5 .home-link .wordmark,
+header.app.sq5 .gh-pr-link .gh-pr-word {
+  display: none;
 }
 
 /* Wrapper around the draft-nav + Discard + Publish trio. On desktop
@@ -288,12 +331,14 @@ header.app button {
   align-items: center;
   gap: 4px;
   font-size: 12px;
+  /* Never narrower than its own buttons + position (the label opts
+   * out of the min-content sum via `contain` below), so neighbouring
+   * controls can't be drawn on top of the nav. */
+  min-width: min-content;
   /* Take whatever room is available between the nav buttons and the
    * right-side cluster (drafts, author). `flex: 1` lets the label
-   * stretch to use it, and `min-width: 0` lets the flex item shrink
-   * below its intrinsic size so the ellipsis can do its job. */
+   * stretch to use it and shrink to an ellipsis. */
   flex: 1 1 auto;
-  min-width: 0;
 }
 
 .commit-nav button {
@@ -316,6 +361,7 @@ header.app button {
 }
 
 .commit-nav .commit-label {
+  contain: inline-size;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
@@ -712,6 +758,7 @@ header.app .review-title .archived-badge {
 
 header.app .review-title .gh-pr-link {
   display: inline-block;
+  white-space: nowrap;
   padding: 1px 8px;
   margin-left: 6px;
   border: 1px solid var(--border);
@@ -758,16 +805,16 @@ header.app .review-title .gh-pr-link:hover {
  * pushes the title to ellipsis, and generally feels ragged. The
  * popover keeps the row clean at narrower widths and the chips one
  * click away. The mobile branch (≤640px) renders an entirely
- * different header so these rules are inert there. */
-@media (min-width: 1281px) {
-  header.app .header-row.review .filter-popover {
-    display: none;
-  }
+ * different header so these rules are inert there.
+ *
+ * The cut-over follows the header's own width (`hdr-narrow`, set from
+ * a ResizeObserver in App.svelte), not the viewport's, so a panel
+ * docked beside the app switches it too. */
+header.app:not(.hdr-narrow) .header-row.review .filter-popover {
+  display: none;
 }
-@media (max-width: 1280px) {
-  header.app .header-row.review .filter-inline {
-    display: none;
-  }
+header.app.hdr-narrow .header-row.review .filter-inline {
+  display: none;
 }
 
 .chip {

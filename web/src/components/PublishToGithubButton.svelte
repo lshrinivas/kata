@@ -190,7 +190,7 @@
     title="Publish drafts as a GitHub PR review (event=COMMENT)"
     data-tour="publish-to-github"
   >
-    {saving ? 'Publishing…' : 'Publish to GitHub'}
+    {#if saving}Publishing…{:else}Publish<span class="to-github">{' '}to GitHub</span>{/if}
   </button>
   <button
     type="button"
@@ -334,5 +334,13 @@
   .item-sub {
     font-size: 11px;
     color: var(--text-muted);
+  }
+  /* Shortened to "Publish" when the desktop header is out of room
+   * (squeeze level 4, App.svelte); the tooltip keeps the full meaning. */
+  :global(header.app.sq4) .to-github {
+    display: none;
+  }
+  .main {
+    white-space: nowrap;
   }
 </style>
